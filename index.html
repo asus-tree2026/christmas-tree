@@ -207,7 +207,7 @@
   var W = 0, H = 0, DPR = 1;
   var cx = 0, baseY = 0, treeH = 0, baseR = 0;
   var F = 1200;
-  var bgGrad = null, groundGrad = null;
+  var bgGrad = null, groundGrad = null, stageGrad = null, hazeGrad = null;
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------- 光点精灵 ---------- */
@@ -232,10 +232,12 @@
     SPR.blue  = makeSprite('rgba(234,246,255,1)', 'rgba(110,168,255,0.55)');
     SPR.gold  = makeSprite('rgba(255,250,235,1)', 'rgba(255,205,110,0.55)');
     SPR.star  = makeSprite('rgba(255,255,255,1)', 'rgba(158,206,255,0.66)', 128);
+    SPR.dotB  = makeSprite('rgba(228,244,255,1)', 'rgba(62,138,255,0.58)', 32);
+    SPR.dotW  = makeSprite('rgba(255,255,255,1)', 'rgba(188,224,255,0.62)', 32);
   }
 
   /* ---------- 场景 ---------- */
-  var stars = [], dots = [], bulbs = [], flakes = [], sparks = [];
+  var stars = [], lights = [], dots = [], bulbs = [], flakes = [], sparks = [];
   var rot = 0, tiltX = 0, tiltY = 0, tTiltX = 0, tTiltY = 0, last = 0;
   var view = 1, viewTarget = 1;
 
@@ -247,12 +249,34 @@
     for (var i = 0; i < starCount; i++) {
       stars.push({
         x: Math.random() * W,
-        y: Math.random() * H * 0.88,
+        y: Math.random() * H * 0.34,
         r: rand(0.4, 1.4),
         p: Math.random() * TAU,
         sp: rand(0.4, 2.0),
-        base: rand(0.22, 0.8)
+        base: rand(0.18, 0.7)
       });
+    }
+
+    // 观众席蓝海：荧光棒光点，带人浪
+    lights.length = 0;
+    var seaTop = H * 0.22;
+    var rows = Math.max(26, Math.min(42, Math.round(H / 16)));
+    for (var lr = 0; lr < rows; lr++) {
+      var lt = (lr + 1) / rows;
+      var ly = seaTop + (H * 1.08 - seaTop) * Math.pow(lt, 1.55);
+      var cols = Math.round(22 + 150 * Math.pow(lt, 1.15));
+      for (var lc = 0; lc < cols; lc++) {
+        lights.push({
+          x: ((lc + 0.5) / cols) * W + rand(-7, 7) * (0.4 + lt),
+          y: ly + rand(-4.5, 4.5) * (0.4 + lt),
+          r: (0.26 + 0.95 * Math.pow(lt, 0.85)) * rand(0.68, 1.32),
+          lx: lc / cols,
+          row: lr,
+          key: Math.random() < 0.12 ? 'dotW' : 'dotB',
+          a: (0.05 + 0.44 * Math.pow(lt, 0.8)) * rand(0.45, 1.15),
+          ph: rand(0, TAU)
+        });
+      }
     }
 
     var dotCount = Math.max(2200, Math.min(6200, Math.round(treeH * 8)));
@@ -319,9 +343,21 @@
     baseY = Math.min(H * 0.19 + treeH, H * 0.78);
 
     bgGrad = ctx.createRadialGradient(cx, H * 0.08, 0, cx, H * 0.08, Math.max(W, H) * 0.95);
-    bgGrad.addColorStop(0, '#153a6b');
-    bgGrad.addColorStop(0.42, '#0a1f42');
-    bgGrad.addColorStop(1, '#03070f');
+    bgGrad.addColorStop(0, '#0a1a38');
+    bgGrad.addColorStop(0.32, '#0b2148');
+    bgGrad.addColorStop(1, '#04070f');
+
+    stageGrad = ctx.createRadialGradient(cx, H * 0.33, 0, cx, H * 0.33, Math.max(W * 0.8, 420));
+    stageGrad.addColorStop(0, 'rgba(112,175,255,0.20)');
+    stageGrad.addColorStop(0.55, 'rgba(90,150,255,0.07)');
+    stageGrad.addColorStop(1, 'rgba(90,150,255,0)');
+
+    hazeGrad = ctx.createLinearGradient(0, 0, 0, H);
+    hazeGrad.addColorStop(0, 'rgba(74,146,255,0)');
+    hazeGrad.addColorStop(0.16, 'rgba(74,146,255,0.025)');
+    hazeGrad.addColorStop(0.34, 'rgba(74,146,255,0.11)');
+    hazeGrad.addColorStop(0.62, 'rgba(70,138,255,0.07)');
+    hazeGrad.addColorStop(1, 'rgba(48,108,230,0.02)');
 
     groundGrad = ctx.createRadialGradient(cx, baseY - 4, 0, cx, baseY - 4, baseR * 2.0);
     groundGrad.addColorStop(0, 'rgba(150,205,255,0.105)');
@@ -331,6 +367,26 @@
   }
 
   /* ---------- 绘制 ---------- */
+  function drawSea(time) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < lights.length; i++) {
+      var l = lights[i];
+      var wave = 0.5 + 0.5 * Math.sin(time * 1.05 - l.lx * 7.5 + l.row * 0.62 + l.ph * 0.35);
+      var a = l.a * (0.34 + 0.66 * wave);
+      if (a < 0.015) continue;
+      var sz = l.r * 5.5;
+      if (a > 1) a = 1;
+      ctx.globalAlpha = a;
+      if (sz < 3) {
+        ctx.fillStyle = l.key === 'dotW' ? '#e6f4ff' : '#4f9bff';
+        ctx.fillRect(l.x, l.y, sz, sz);
+      } else {
+        ctx.drawImage(SPR[l.key], l.x - sz * 0.5, l.y - sz * 0.5, sz, sz);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawStars(time) {
     ctx.globalCompositeOperation = 'lighter';
     for (var i = 0; i < stars.length; i++) {
@@ -760,7 +816,18 @@
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = stageGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+
     drawStars(time);
+    drawSea(time);
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
 
     ctx.save();
     ctx.translate(cx, baseY);
