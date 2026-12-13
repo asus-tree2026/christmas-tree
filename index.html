@@ -516,6 +516,9 @@
     });
   }
 
+/* 连通区块 + 运动优先的手掌跟踪 */
+  var maskSkin = null, maskMove = null, labels = null;
+
   function scan(now) {
     if (!hand.on || video.readyState < 2) return;
     if (now - lastScan < 80) return;
@@ -526,83 +529,142 @@
     try { img = wctx.getImageData(0, 0, PW, PH); } catch (e) { return; }
     var d = img.data;
     var n = PW * PH;
-    if (!grayPrev) grayPrev = new Uint8Array(n);
 
-    var sCount = 0, sX = 0, sY = 0, skinRaw = 0;
-    var mCount = 0, mX = 0, mY = 0;
-    var minX = PW, maxX = 0, minY = PH, maxY = 0;
+    if (!grayPrev) {
+      grayPrev = new Uint8Array(n);
+      maskSkin = new Uint8Array(n);
+      maskMove = new Uint8Array(n);
+      labels = new Int32Array(n);
+    }
 
-    for (var y = 0; y < PH; y++) {
-      for (var x = 0; x < PW; x++) {
-        var p = y * PW + x;
-        var i = p * 4;
-        var r = d[i], g = d[i + 1], b = d[i + 2];
+    var mCount = 0, mX = 0, mY = 0, skinRaw = 0;
 
-        var lumi = (r * 299 + g * 587 + b * 114) / 1000;
-        var diff = lumi - grayPrev[p];
-        grayPrev[p] = lumi;
-        if (diff < 0) diff = -diff;
-        if (diff > 22) { mCount++; mX += x; mY += y; }
+    for (var p = 0; p < n; p++) {
+      var i = p * 4;
+      var r = d[i], g = d[i + 1], b = d[i + 2];
 
-        var mx = r > g ? r : g; if (b > mx) mx = b;
-        var mn = r < g ? r : g; if (b < mn) mn = b;
-        var skin = (r > 88 && g > 36 && b > 16 && (mx - mn) > 15 && r > g && r > b && (r - g) > 11);
-        if (skin) {
-          var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-          var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-          skin = (cb > 72 && cb < 134 && cr > 126 && cr < 182);
+      var lumi = (r * 299 + g * 587 + b * 114) / 1000;
+      var diff = lumi - grayPrev[p];
+      grayPrev[p] = lumi;
+      if (diff < 0) diff = -diff;
+      var moving = diff > 22;
+      maskMove[p] = moving ? 1 : 0;
+      if (moving) { mCount++; mX += (p % PW); mY += ((p / PW) | 0); }
+
+      var mx = r > g ? r : g; if (b > mx) mx = b;
+      var mn = r < g ? r : g; if (b < mn) mn = b;
+      var skin = (r > 88 && g > 36 && b > 16 && (mx - mn) > 15 && r > g && r > b && (r - g) > 11);
+      if (skin) {
+        var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        skin = (cb > 72 && cb < 134 && cr > 126 && cr < 182);
+      }
+      maskSkin[p] = skin ? 1 : 0;
+      if (skin) skinRaw++;
+    }
+
+    labels.fill(0);
+    var comps = [];
+
+    for (var start = 0; start < n; start++) {
+      if (!maskSkin[start] || labels[start]) continue;
+      var cidx = comps.length + 1;
+      var st = [start];
+      labels[start] = cidx;
+      var cnt = 0, sx = 0, sy = 0, mv = 0;
+      var bMinX = PW, bMaxX = 0, bMinY = PH, bMaxY = 0;
+
+      while (st.length) {
+        var q = st.pop();
+        var qx = q % PW, qy = (q / PW) | 0;
+        cnt++; sx += qx; sy += qy;
+        if (maskMove[q]) mv++;
+        if (qx < bMinX) bMinX = qx;
+        if (qx > bMaxX) bMaxX = qx;
+        if (qy < bMinY) bMinY = qy;
+        if (qy > bMaxY) bMaxY = qy;
+
+        if (qx > 0 && maskSkin[q - 1] && !labels[q - 1]) { labels[q - 1] = cidx; st.push(q - 1); }
+        if (qx < PW - 1 && maskSkin[q + 1] && !labels[q + 1]) { labels[q + 1] = cidx; st.push(q + 1); }
+        if (q - PW >= 0 && maskSkin[q - PW] && !labels[q - PW]) { labels[q - PW] = cidx; st.push(q - PW); }
+        if (q + PW < n && maskSkin[q + PW] && !labels[q + PW]) { labels[q + PW] = cidx; st.push(q + PW); }
+      }
+
+      if (cnt >= 40) {
+        comps.push({
+          idx: cidx, c: cnt, x: sx / cnt, y: sy / cnt, mv: mv,
+          minX: bMinX, maxX: bMaxX, minY: bMinY, maxY: bMaxY
+        });
+      }
+      if (comps.length > 24) break;
+    }
+
+    var found = false, hx = 0.5, hy = 0.5, hz = 1, box = null;
+
+    if (comps.length) {
+      var best = null, bestScore = -1e9;
+      for (var ci = 0; ci < comps.length; ci++) {
+        var c = comps[ci];
+        var cxn = 1 - c.x / PW, cyn = c.y / PH;
+        var dist = Math.sqrt((cxn - hand.x) * (cxn - hand.x) + (cyn - hand.y) * (cyn - hand.y));
+        var areaN = Math.min(1, c.c / (n * 0.16));
+        var score = (c.mv / c.c) * 2.4 + Math.max(0, 0.55 - dist) * 2.0 + areaN * 0.7;
+        if (score > bestScore) { bestScore = score; best = c; }
+      }
+
+      if (best) {
+        found = true;
+        box = best;
+        var rx = best.x, ry = best.y;
+
+        // 手和脸连成一片时，用运动像素重新定位
+        if (best.c > n * 0.18) {
+          var wc = 0, wx = 0, wy = 0;
+          for (var p2 = 0; p2 < n; p2++) {
+            if (labels[p2] === best.idx && maskMove[p2]) {
+              wc++; wx += (p2 % PW); wy += ((p2 / PW) | 0);
+            }
+          }
+          if (wc > 40) { rx = wx / wc; ry = wy / wc; }
         }
-        if (skin) {
-          skinRaw++;
-          var wgt = (diff > 22) ? 3 : 1;
-          sCount += wgt; sX += x * wgt; sY += y * wgt;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
+
+        hx = 1 - rx / PW;
+        hy = ry / PH;
+        hz = clamp(0.88 + (best.c / n) * 1.45, 0.86, 1.22);
       }
     }
 
-    var skinThresh = n * 0.010;
-    var motionThresh = n * 0.020;
-    var found = false, hx = 0.5, hy = 0.5, hz = 1;
-
-    if (skinRaw > skinThresh) {
+    if (!found && mCount > n * 0.022) {
       found = true;
-      hx = sX / sCount / PW;
-      hy = sY / sCount / PH;
-      hz = clamp(0.88 + (skinRaw / n) * 1.35, 0.86, 1.20);
-    } else if (mCount > motionThresh) {
-      found = true;
-      hx = mX / mCount / PW;
+      hx = 1 - mX / mCount / PW;
       hy = mY / mCount / PH;
-      hz = clamp(0.88 + (mCount / n) * 2.0, 0.86, 1.20);
+      hz = clamp(0.88 + (mCount / n) * 2.0, 0.86, 1.22);
+      box = null;
     }
 
     if (found) {
       hand.seen = true;
       hand.lastSeen = now;
-      var hmx = 1 - hx;
-      hand.moving = Math.abs(hmx - hand.x) > 0.013;
-      hand.x = hand.x + (hmx - hand.x) * 0.42;
-      hand.y = hand.y + (hy - hand.y) * 0.42;
-      hand.zoom = hand.zoom + (hz - hand.zoom) * 0.22;
+      hand.moving = Math.abs(hx - hand.x) > 0.012;
+      hand.x = hand.x + (hx - hand.x) * 0.45;
+      hand.y = hand.y + (hy - hand.y) * 0.45;
+      hand.zoom = hand.zoom + (hz - hand.zoom) * 0.20;
       setStatus(hand.moving ? '手已识别 · 正在控制' : '手已识别 · 左右移动转树，靠近放大');
-    } else if (now - hand.lastSeen > 900) {
+    } else if (now - hand.lastSeen > 800) {
       hand.seen = false;
       hand.moving = false;
       setStatus('把手掌放到镜头前（约一臂距离）');
     }
 
-    // 预览画面
     pctx.clearRect(0, 0, preview.width, preview.height);
     pctx.drawImage(video, 0, 0, preview.width, preview.height);
     if (found) {
       var sw = preview.width / PW, sh = preview.height / PH;
-      pctx.strokeStyle = 'rgba(255,224,150,0.95)';
-      pctx.lineWidth = 2;
-      pctx.strokeRect(minX * sw, minY * sh, (maxX - minX) * sw, (maxY - minY) * sh);
+      if (box) {
+        pctx.strokeStyle = 'rgba(255,224,150,0.95)';
+        pctx.lineWidth = 2;
+        pctx.strokeRect(box.minX * sw, box.minY * sh, (box.maxX - box.minX) * sw, (box.maxY - box.minY) * sh);
+      }
       pctx.fillStyle = 'rgba(255,238,190,0.95)';
       pctx.beginPath();
       pctx.arc((1 - hand.x) * preview.width, hand.y * preview.height, 4, 0, TAU);
