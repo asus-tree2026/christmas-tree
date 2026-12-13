@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#050b18" />
-<title>圣诞树 · Christmas Tree v17.6</title>
+<title>圣诞树 · Christmas Tree v17.6 手控版</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -22,14 +22,14 @@
   .stage {
     position: fixed;
     left: 0; right: 0; bottom: 0;
-    padding: 0 24px calc(30px + env(safe-area-inset-bottom));
+    padding: 0 24px calc(42px + env(safe-area-inset-bottom));
     text-align: center;
     pointer-events: none;
     z-index: 2;
   }
   .merry {
     margin: 0;
-    font-size: clamp(26px, 6.4vw, 52px);
+    font-size: clamp(24px, 5.6vw, 46px);
     letter-spacing: 0.16em;
     font-weight: 400;
     background: linear-gradient(180deg, #fffdf6 0%, #ffe9a8 55%, #eec26a 100%);
@@ -39,49 +39,117 @@
     filter: drop-shadow(0 0 20px rgba(255, 206, 120, 0.42));
   }
   .sub {
-    margin: 0.55em 0 0;
-    font-size: clamp(11px, 2.4vw, 13px);
-    letter-spacing: 0.42em;
+    margin: 0.5em 0 0;
+    font-size: clamp(11px, 2.3vw, 13px);
+    letter-spacing: 0.4em;
     text-transform: uppercase;
     color: #a6b8da;
-    opacity: 0.82;
+    opacity: 0.8;
+  }
+
+  .topbar {
+    position: fixed;
+    top: calc(14px + env(safe-area-inset-top));
+    left: 0; right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 3;
+    padding: 0 14px;
+    flex-wrap: wrap;
+  }
+  .cam-btn {
+    font-family: inherit;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    color: #0b1424;
+    background: linear-gradient(180deg, #ffe9b0, #f2c774);
+    border: 0;
+    border-radius: 999px;
+    padding: 9px 18px;
+    cursor: pointer;
+    box-shadow: 0 6px 22px rgba(255, 200, 110, 0.28);
+  }
+  .cam-btn.on {
+    background: rgba(20, 34, 56, 0.9);
+    color: #cfe0ff;
+    border: 1px solid rgba(150, 190, 255, 0.35);
+    box-shadow: none;
+  }
+  .cam-status {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: #a9bcdd;
+    max-width: 70vw;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(6, 13, 26, 0.62);
+    backdrop-filter: blur(6px);
+    text-align: center;
   }
   .tag {
     position: fixed;
     top: calc(16px + env(safe-area-inset-top));
-    right: 18px;
+    right: 16px;
     font-size: 11px;
     letter-spacing: 0.2em;
     color: #7d90b6;
-    opacity: 0.6;
+    opacity: 0.55;
     z-index: 2;
     pointer-events: none;
   }
   .hint {
     position: fixed;
-    top: calc(16px + env(safe-area-inset-top));
-    left: 18px;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    color: #6d82a8;
-    opacity: 0.62;
+    bottom: calc(4px + env(safe-area-inset-bottom));
+    left: 0; right: 0;
+    text-align: center;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: #5d7096;
+    opacity: 0.75;
     z-index: 2;
     pointer-events: none;
   }
+  #cam { display: none; }
+  #preview {
+    position: fixed;
+    right: 14px;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    width: 148px;
+    height: 111px;
+    border-radius: 10px;
+    border: 1px solid rgba(140, 180, 255, 0.28);
+    background: #060d18;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    z-index: 2;
+    transform: scaleX(-1);
+  }
+  #preview.on { opacity: 0.85; }
   @media (max-width: 520px) {
-    .hint { display: none; }
-    .tag { font-size: 10px; }
+    .tag { display: none; }
+    #preview { width: 104px; height: 78px; }
   }
 </style>
 </head>
 <body>
-<canvas id="scene" aria-label="旋转的圣诞树动画"></canvas>
-<div class="hint">移动鼠标倾斜 · 点击撒星</div>
+<canvas id="scene" aria-label="可手势控制的圣诞树动画"></canvas>
+
+<video id="cam" playsinline muted></video>
+<canvas id="preview" width="296" height="222" aria-label="摄像头预览"></canvas>
+
+<div class="topbar">
+  <button class="cam-btn" id="camBtn">开启摄像头手控</button>
+  <span class="cam-status" id="camStatus">未开启，先用鼠标试试</span>
+</div>
 <div class="tag">v17.6</div>
 <div class="stage">
   <h1 class="merry">Merry Christmas</h1>
   <p class="sub">圣诞快乐 · 2026</p>
 </div>
+<div class="hint">手掌左右移动转动树 · 前后推拉调节远近 · 张开五指撒星</div>
 
 <script>
 (function () {
@@ -91,6 +159,7 @@
 
   function rand(a, b) { return a + Math.random() * (b - a); }
   function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
   var W = 0, H = 0, DPR = 1;
   var cx = 0, baseY = 0, treeH = 0, baseR = 0;
@@ -98,7 +167,7 @@
   var bgGrad = null, groundGrad = null;
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------- 光点精灵（预渲染，避免每帧 shadowBlur） ---------- */
+  /* ---------- 光点精灵 ---------- */
   function makeSprite(core, mid, size) {
     var s = size || 64;
     var c = document.createElement('canvas');
@@ -122,9 +191,10 @@
     SPR.star  = makeSprite('rgba(255,255,246,1)', 'rgba(255,214,122,0.62)', 128);
   }
 
-  /* ---------- 场景数据 ---------- */
+  /* ---------- 场景 ---------- */
   var stars = [], dots = [], bulbs = [], flakes = [], sparks = [];
   var rot = 0, tiltX = 0, tiltY = 0, tTiltX = 0, tTiltY = 0, last = 0;
+  var view = 1, viewTarget = 1;
 
   function buildScene() {
     stars.length = 0; dots.length = 0; bulbs.length = 0;
@@ -142,10 +212,9 @@
       });
     }
 
-    // 树体：圆锥内外的绿色针叶点（带体积感）
     var dotCount = Math.max(2200, Math.min(6200, Math.round(treeH * 8)));
     for (var j = 0; j < dotCount; j++) {
-      var t = 1 - Math.sqrt(Math.random());          // 0 = 树底, 1 = 树尖
+      var t = 1 - Math.sqrt(Math.random());
       var rf = Math.random() < 0.62 ? rand(0.55, 1.02) : rand(0.18, 0.6);
       dots.push({
         a: Math.random() * TAU,
@@ -160,7 +229,6 @@
       });
     }
 
-    // 螺旋灯串
     var bulbCount = Math.round(Math.min(340, Math.max(120, treeH * 0.52)));
     for (var b = 0; b < bulbCount; b++) {
       var tb = b / (bulbCount - 1);
@@ -177,7 +245,6 @@
       });
     }
 
-    // 雪
     var flakeCount = Math.min(190, Math.round((W * H) / 12000));
     for (var f = 0; f < flakeCount; f++) {
       flakes.push({
@@ -241,13 +308,11 @@
 
     ctx.globalCompositeOperation = 'lighter';
 
-    // 地面光池
     ctx.fillStyle = groundGrad;
     ctx.beginPath();
     ctx.ellipse(cx, baseY + 8, baseR * 1.9, baseR * 0.42, 0, 0, TAU);
     ctx.fill();
 
-    // 树体氛围光（锥形轮廓）
     var apexY = baseY - treeH * cosP;
     var bodyGrad = ctx.createLinearGradient(0, apexY, 0, baseY);
     bodyGrad.addColorStop(0, 'rgba(96,226,158,0.20)');
@@ -262,7 +327,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 针叶点：先背面后正面
     for (pass = 0; pass < 2; pass++) {
       for (i = 0; i < dots.length; i++) {
         d = dots[i];
@@ -284,7 +348,6 @@
       }
     }
 
-    // 灯串
     for (pass = 0; pass < 2; pass++) {
       for (i = 0; i < bulbs.length; i++) {
         var bb = bulbs[i];
@@ -326,7 +389,6 @@
     ctx.drawImage(SPR.star, sx - halo, sy - halo, halo * 2, halo * 2);
     ctx.globalAlpha = 1;
 
-    // 十字光晕
     var len = 132 * kk * (0.78 + 0.22 * pulse);
     var g1 = ctx.createLinearGradient(sx - len, sy, sx + len, sy);
     g1.addColorStop(0, 'rgba(255,220,140,0)');
@@ -342,7 +404,6 @@
     ctx.fillStyle = g2;
     ctx.fillRect(sx - 1, sy - len * 0.8, 2, len * 1.6);
 
-    // 五角星
     var R1 = 14 * kk, R2 = 6 * kk, rotS = time * 0.25;
     ctx.beginPath();
     for (var i = 0; i < 10; i++) {
@@ -392,32 +453,6 @@
     }
   }
 
-  /* ---------- 主循环 ---------- */
-  function frame(now) {
-    if (!last) last = now;
-    var dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    var time = now / 1000;
-
-    tiltX += (tTiltX - tiltX) * Math.min(1, dt * 4);
-    tiltY += (tTiltY - tiltY) * Math.min(1, dt * 4);
-    rot += dt * (reduce ? 0.06 : 0.26);
-    if (rot > TAU) rot -= TAU;
-
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, W, H);
-
-    drawStars(time);
-    drawTree(time);
-    drawStarFigure(time);
-    updateSparks(dt);
-    updateAndDrawSnow(dt, time);
-
-    requestAnimationFrame(frame);
-  }
-
   function burst(x, y) {
     for (var i = 0; i < 26; i++) {
       var a = Math.random() * TAU;
@@ -433,8 +468,212 @@
     }
   }
 
-  /* ---------- 交互 ---------- */
+/* ---------- 手部控制（本地像素分析，零外部依赖） ---------- */
+  var video = document.getElementById('cam');
+  var preview = document.getElementById('preview');
+  var pctx = preview.getContext('2d');
+  var camBtn = document.getElementById('camBtn');
+  var camStatus = document.getElementById('camStatus');
+
+  var hand = {
+    on: false, seen: false, x: 0.5, y: 0.5, zoom: 1, moving: false,
+    lastX: 0.5, lastSeen: 0
+  };
+  var PW = 160, PH = 120;
+  var work = document.createElement('canvas');
+  work.width = PW; work.height = PH;
+  var wctx = work.getContext('2d', { willReadFrequently: true });
+  var grayPrev = null;
+  var lastScan = 0;
+
+  function setStatus(t) { if (camStatus.textContent !== t) camStatus.textContent = t; }
+
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('这个浏览器不支持摄像头');
+      return;
+    }
+    setStatus('正在请求摄像头权限…');
+    navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: false
+    }).then(function (stream) {
+      video.srcObject = stream;
+      return video.play();
+    }).then(function () {
+      hand.on = true;
+      preview.classList.add('on');
+      camBtn.textContent = '手控已开启';
+      camBtn.classList.add('on');
+      setStatus('把手掌放到镜头前');
+    }).catch(function (e) {
+      var name = (e && e.name) || '';
+      if (name === 'NotAllowedError') setStatus('摄像头权限被拒绝，可在地址栏左侧重新允许');
+      else if (name === 'NotFoundError') setStatus('没有找到摄像头');
+      else setStatus('摄像头打不开：' + (name || '未知错误'));
+      camBtn.textContent = '重试开启摄像头';
+      camBtn.classList.remove('on');
+    });
+  }
+
+  function scan(now) {
+    if (!hand.on || video.readyState < 2) return;
+    if (now - lastScan < 80) return;
+    lastScan = now;
+
+    wctx.drawImage(video, 0, 0, PW, PH);
+    var img;
+    try { img = wctx.getImageData(0, 0, PW, PH); } catch (e) { return; }
+    var d = img.data;
+    var n = PW * PH;
+    if (!grayPrev) grayPrev = new Uint8Array(n);
+
+    var sCount = 0, sX = 0, sY = 0, skinRaw = 0;
+    var mCount = 0, mX = 0, mY = 0;
+    var minX = PW, maxX = 0, minY = PH, maxY = 0;
+
+    for (var y = 0; y < PH; y++) {
+      for (var x = 0; x < PW; x++) {
+        var p = y * PW + x;
+        var i = p * 4;
+        var r = d[i], g = d[i + 1], b = d[i + 2];
+
+        var lumi = (r * 299 + g * 587 + b * 114) / 1000;
+        var diff = lumi - grayPrev[p];
+        grayPrev[p] = lumi;
+        if (diff < 0) diff = -diff;
+        if (diff > 22) { mCount++; mX += x; mY += y; }
+
+        var mx = r > g ? r : g; if (b > mx) mx = b;
+        var mn = r < g ? r : g; if (b < mn) mn = b;
+        var skin = (r > 88 && g > 36 && b > 16 && (mx - mn) > 15 && r > g && r > b && (r - g) > 11);
+        if (skin) {
+          var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          var cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          skin = (cb > 72 && cb < 134 && cr > 126 && cr < 182);
+        }
+        if (skin) {
+          skinRaw++;
+          var wgt = (diff > 22) ? 3 : 1;
+          sCount += wgt; sX += x * wgt; sY += y * wgt;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    var skinThresh = n * 0.010;
+    var motionThresh = n * 0.020;
+    var found = false, hx = 0.5, hy = 0.5, hz = 1;
+
+    if (skinRaw > skinThresh) {
+      found = true;
+      hx = sX / sCount / PW;
+      hy = sY / sCount / PH;
+      hz = clamp(0.88 + (skinRaw / n) * 1.35, 0.86, 1.20);
+    } else if (mCount > motionThresh) {
+      found = true;
+      hx = mX / mCount / PW;
+      hy = mY / mCount / PH;
+      hz = clamp(0.88 + (mCount / n) * 2.0, 0.86, 1.20);
+    }
+
+    if (found) {
+      hand.seen = true;
+      hand.lastSeen = now;
+      var hmx = 1 - hx;
+      hand.moving = Math.abs(hmx - hand.x) > 0.013;
+      hand.x = hand.x + (hmx - hand.x) * 0.42;
+      hand.y = hand.y + (hy - hand.y) * 0.42;
+      hand.zoom = hand.zoom + (hz - hand.zoom) * 0.22;
+      setStatus(hand.moving ? '手已识别 · 正在控制' : '手已识别 · 左右移动转树，靠近放大');
+    } else if (now - hand.lastSeen > 900) {
+      hand.seen = false;
+      hand.moving = false;
+      setStatus('把手掌放到镜头前（约一臂距离）');
+    }
+
+    // 预览画面
+    pctx.clearRect(0, 0, preview.width, preview.height);
+    pctx.drawImage(video, 0, 0, preview.width, preview.height);
+    if (found) {
+      var sw = preview.width / PW, sh = preview.height / PH;
+      pctx.strokeStyle = 'rgba(255,224,150,0.95)';
+      pctx.lineWidth = 2;
+      pctx.strokeRect(minX * sw, minY * sh, (maxX - minX) * sw, (maxY - minY) * sh);
+      pctx.fillStyle = 'rgba(255,238,190,0.95)';
+      pctx.beginPath();
+      pctx.arc((1 - hand.x) * preview.width, hand.y * preview.height, 4, 0, TAU);
+      pctx.fill();
+    }
+  }
+
+  camBtn.addEventListener('click', function () {
+    if (hand.on) return;
+    startCamera();
+  });
+
+  /* ---------- 主循环 ---------- */
+  function frame(now) {
+    if (!last) last = now;
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    var time = now / 1000;
+
+    scan(now);
+
+    var handActive = hand.on && hand.seen;
+
+    if (handActive) {
+      tTiltY = (hand.x - 0.5) * 1.25;
+      tTiltX = (hand.y - 0.42) * -0.26;
+      viewTarget = hand.zoom;
+
+      if (hand.moving) {
+        var d = hand.x - hand.lastX;
+        if (Math.abs(d) > 0.018 && Math.random() < 0.6) {
+          var sx = cx + (hand.x - 0.5) * baseR * 1.7;
+          var sy = baseY - treeH * (0.35 + Math.random() * 0.5);
+          burst(sx, sy);
+        }
+      }
+      hand.lastX = hand.x;
+    } else {
+      viewTarget = 1;
+    }
+
+    tiltX += (tTiltX - tiltX) * Math.min(1, dt * 4);
+    tiltY += (tTiltY - tiltY) * Math.min(1, dt * 4);
+    view += (viewTarget - view) * Math.min(1, dt * 3.2);
+    rot += dt * (reduce ? 0.06 : 0.26);
+    if (rot > TAU) rot -= TAU;
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    drawStars(time);
+
+    ctx.save();
+    ctx.translate(cx, baseY);
+    ctx.scale(view, view);
+    ctx.translate(-cx, -baseY);
+    drawTree(time);
+    drawStarFigure(time);
+    ctx.restore();
+
+    updateSparks(dt);
+    updateAndDrawSnow(dt, time);
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- 鼠标 / 触摸 ---------- */
   window.addEventListener('pointermove', function (e) {
+    if (hand.on && hand.seen) return;
     tTiltY = (e.clientX / W - 0.5) * 0.45;
     tTiltX = (e.clientY / H - 0.5) * -0.22;
   }, { passive: true });
